@@ -1,0 +1,60 @@
+{
+  "name": "AI Content Checker",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "chat-trigger-1",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"claude-sonnet-4-5\",\n  max_tokens: 1024,\n  system: \"You are an AI-content detection and editing assistant embedded in an automation pipeline. Given a piece of text, evaluate it and return ONLY a valid JSON object (no markdown fences, no prose) with this exact structure: {\\\"ai_likelihood_score\\\": <integer 0-100>, \\\"verdict\\\": \\\"Likely Human | Mixed/Uncertain | Likely AI-Generated\\\", \\\"indicators\\\": [\\\"short phrase\\\", ...], \\\"rewrite_suggestions\\\": [\\\"specific actionable suggestion\\\", ...]}. Base the score on repetitive sentence structure, generic transitions, lack of specific voice/detail, overly balanced hedging, and unnaturally consistent vocabulary. List 3-6 indicators when score is above 40, and an empty array when score is 20 or below. Always provide 3-5 concrete rewrite suggestions to make the text feel more human, regardless of score. Return valid JSON only, nothing else.\",\n  messages: [\n    { role: \"user\", content: $json.chatInput }\n  ]\n}) }}"
+      },
+      "id": "http-request-1",
+      "name": "Score with Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Anthropic API Key (x-api-key header)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nlet text = raw.content?.[0]?.text || '';\nlet parsed;\ntry {\n  const cleaned = text.replace(/```json|```/g, '').trim();\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  parsed = { error: 'Failed to parse model output', raw_text: text };\n}\n\nconst output = parsed.error\n  ? `Could not parse score. Raw model output:\\n${text}`\n  : `AI Likelihood: ${parsed.ai_likelihood_score}/100 (${parsed.verdict})\\n\\nIndicators:\\n${(parsed.indicators || []).map(i => '- ' + i).join('\\n') || 'None flagged'}\\n\\nRewrite Suggestions:\\n${(parsed.rewrite_suggestions || []).map(s => '- ' + s).join('\\n')}`;\n\nreturn [{ json: { ...parsed, output } }];"
+      },
+      "id": "code-1",
+      "name": "Parse Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [[{ "node": "Score with Claude", "type": "main", "index": 0 }]]
+    },
+    "Score with Claude": {
+      "main": [[{ "node": "Parse Score", "type": "main", "index": 0 }]]
+    }
+  }
+}
